@@ -43,7 +43,8 @@ small number of well-factored abstractions over clever special cases.
 - **PSRAM: OPI** must be enabled (`-DBOARD_HAS_PSRAM`, opi flags). If PSRAM
   is not detected, boot prints `PSRAM: 0` and the board boot-loops.
   **On ANY boot loop, check PSRAM config FIRST.**
-- **Arduino-ESP32 core 3.0.7 / IDF 5.1.x.** Newer cores (3.1.x+) have an
+- **Arduino-ESP32 core 3.2.1 / IDF 5.4**, which is what the pinned pioarduino
+  54.03.21 installs (`build.log` lines 8-9). Some newer cores (3.1.x+) had an
   LCD_CAM interrupt regression that instantly boot-loops the RGB panel.
   Pin the platform version — do not float it.
 - Partition: huge_app (3MB app / 1MB SPIFFS). No OTA needed.
@@ -57,24 +58,19 @@ small number of well-factored abstractions over clever special cases.
 - Audio I2S: BCLK=19, LRCLK=18, DOUT=17 (v1.0 board; BCLK=0 on v1.1 PCBs).
 - SD (SPI): CS=10, MOSI=11, SCK=12, MISO=13.
 
-### I2S role: this board is now a follower/slave, not master
-Changed during `bt_bridge` companion-board bring-up — full reasoning in
-`../bt_bridge/CLAUDE.md` §0. Short version: the bt_bridge board (classic
-ESP32) needs to receive this board's I2S audio, but classic ESP32's I2S
-RX/slave mode is unreliable (confirmed on hardware + documented
-upstream). Fix was to swap roles: bt_bridge is now I2S master
-(generates BCLK/LRCLK), this board is a follower.
-Patched in the vendored AMY library, NOT in this repo's own source —
-`.pio/libdeps/esp32-8048S050C/AMY Synthesizer/src/i2s.c`,
-`esp32_setup_i2s()`: `I2S_ROLE_MASTER` → `I2S_ROLE_SLAVE`. That's a
-build-cache dir excluded from git, so **this patch is silently lost on
-a clean library reinstall** — needs to move to a fork of
-`shorepine/amy` (or a local `lib/` override) pinned in
-`platformio.ini` before it's durable.
-**Consequence:** this board's onboard MAX98357A speaker shares the same
-BCLK/LRCLK lines as the bt_bridge tap, so it now only produces audio
-while the bt_bridge board is connected and powered — no longer fully
-standalone. Accepted tradeoff, not a bug.
+### I2S role: master (standalone); follower mode is parked
+This board is I2S **master** and drives its onboard MAX98357A on its own, with
+no `bt_bridge` dependency (`lib/AMY Synthesizer/src/i2s.c`,
+`esp32_setup_i2s()`, `I2S_ROLE_MASTER`; `hardware/pins.h`, 2026-07-24).
+Follower mode (`I2S_ROLE_SLAVE`, clocked by the bt_bridge board) was tried,
+because classic ESP32's I2S RX/slave mode is unreliable. It is parked until
+touch SDA can move off GPIO19, which it shares with BCLK. Full history:
+`INCIDENT_i2s_follower_crash.md` and `../bt_bridge/CLAUDE.md` §0. In follower
+mode the onboard speaker only works while the bridge is connected and powered.
+
+AMY and its I2S patches live in `lib/AMY Synthesizer/`, tracked in git, so they
+survive a clean library reinstall. **Never add AMY back to `lib_deps`**: it
+would override the local copy (see `platformio.ini`).
 
 ### Known display quirk — thin vertical lines don't render
 Discovered during display bring-up (milestone 1, hardware/display.cpp): a
